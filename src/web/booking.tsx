@@ -1,5 +1,5 @@
 import { can, parseDecimal, priceCart, formatDecimal, QTY, type Customer, type Me } from "karobar-core/shared";
-import { api, ApiError, CustomerPicker, Dialog, Field, Form, Loaded, newId, Select, TextArea, useLang, useLoad, useMoney, useSettings, useToast } from "karobar-core/ui";
+import { api, ApiError, CustomerPicker, Dialog, edited, Field, Form, Loaded, newId, Select, TextArea, useLang, useLoad, useMoney, useSettings, useToast } from "karobar-core/ui";
 import { useRef, useState } from "react";
 import { addDays, type FreeRoom, nightsBetween, type Stay } from "../shared.ts";
 import { GuestFields, nightsText, readGuest } from "./parts.tsx";
@@ -109,14 +109,18 @@ export function BookDialog({ me, today, walkIn = false, start, onClose, onDone }
 }
 
 /** Changes a booking, or extends, shortens, moves or reprices the stay of someone in house. */
-export function ChangeDialog({ me, stay, onClose }: { me: Me; stay: Stay; onClose: () => void }) {
+export function ChangeDialog({ me, stay: latest, onClose }: { me: Me; stay: Stay; onClose: () => void }) {
   const { t } = useLang();
+  const [stay] = useState(latest); // what the form starts from, whatever loads behind it
   const inHouse = stay.status === "in_house";
   const place = usePlace({ me, today: stay.day, stay, ready: inHouse, fixedArrival: inHouse, start: stay });
   return (
     <Dialog title={t(inHouse ? "Change the stay" : "Change the booking")} onClose={onClose}>
       <Form submit={t("Save")} onSubmit={async (data) => {
-        await api("PATCH", `/stays/${stay.id}`, { ...place.read(), ...readPeople(data) });
+        const { arrival, departure, roomId, adults, children, note } = stay;
+        const was = { arrival, departure, roomId, price: stay.rooms.at(-1)!.price, adults, children, note };
+        const changes = edited(was, { ...place.read(), ...readPeople(data) });
+        if (Object.keys(changes).length > 0) await api("PATCH", `/stays/${stay.id}`, { ...changes, was });
         onClose();
       }}>
         {place.fields}

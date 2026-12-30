@@ -48,6 +48,34 @@ describe("rooms", () => {
   });
 });
 
+it("saves one change to a room or a type without touching the rest", async () => {
+  const type = await h.type("Family", 900_000);
+  const room = await h.room(type.id);
+  expect((await h.manager("PATCH", `/api/room-types/${type.id}`, { price: 950_000 })).body).toMatchObject({ name: "Family", price: 950_000, sleeps: 2 });
+  await h.manager("PATCH", `/api/rooms/${room}`, { active: false });
+  expect((await h.manager("PATCH", `/api/rooms/${room}`, { floor: "Second" })).body).toMatchObject({ floor: "Second", active: false });
+  expect((await h.manager("PATCH", `/api/rooms/${room}`, { active: true })).body).toMatchObject({ floor: "Second", active: true });
+});
+
+it("counts a room let twice in one day once, and a retired room up to the day it closed", async () => {
+  const other = await openHotel();
+  try {
+    const [room, retired] = [await other.room(), await other.room()];
+    await other.shop.sql`update rooms set created_at = now() - interval '10 days'`;
+    const report = async (): Promise<number[][]> => (await other.manager("GET", `/api/occupancy?from=${await other.day(-1)}&to=${await other.day()}`)).body.map((n: Night) => [n.rooms, n.taken]);
+    await other.manager("PATCH", `/api/rooms/${retired}`, { active: false });
+    expect(await report()).toEqual([[2, 0], [1, 0]]);
+    for (let i = 0; i < 2; i++) {
+      const stay = await other.staying(0, 1, { roomId: room });
+      await other.must(other.checkOut(stay.id, 850_000));
+      await other.housekeeper("POST", `/api/rooms/${room}/state`, { state: "clean" });
+    }
+    expect(await report()).toEqual([[2, 0], [1, 1]]);
+  } finally {
+    await other.shop.close();
+  }
+});
+
 it("reports the rooms taken and the money they made each night, before tax", async () => {
   const other = await openHotel();
   try {

@@ -89,9 +89,9 @@ const guestFields = z.object({ idCard: text(40), nationality: text(60), vehicle:
 const people = { adults: z.int().min(1).max(50), children: z.int().min(0).max(50), note: text(500) };
 
 /** Saves what the hotel asks a guest. The log says it changed, not the numbers, because the log can never be erased. */
-async function saveGuest(tx: Tx, me: Me, customer: Pick<Customer, "id" | "name">, input: z.infer<typeof guestFields>, blankKeeps = false): Promise<void> {
+async function saveGuest(tx: Tx, me: Me, customer: Pick<Customer, "id" | "name">, input: Partial<z.infer<typeof guestFields>>, blankKeeps = false): Promise<void> {
   const [before] = await tx<z.infer<typeof guestFields>[]>`select id_card, nationality, vehicle from guests where customer_id = ${customer.id} for update`;
-  const pick = (key: keyof typeof input) => (blankKeeps && before && input[key] === "" ? before[key] : input[key]);
+  const pick = (key: keyof typeof input) => (blankKeeps && input[key] === "" ? undefined : input[key]) ?? before?.[key] ?? "";
   const now = { idCard: pick("idCard"), nationality: pick("nationality"), vehicle: pick("vehicle") };
   if (before && before.idCard === now.idCard && before.nationality === now.nationality && before.vehicle === now.vehicle) return;
   await tx`insert into guests ${tx({ ...now, customerId: customer.id })} on conflict (customer_id) do update set ${tx(now)}`;
@@ -158,7 +158,10 @@ export function stayRoutes(app: FastifyInstance, sql: Db): void {
           && was.adults === body.adults && was.children === body.children && was.note === body.note
           && (asked === undefined || was.rooms.at(-1)!.price === asked) && (was.checkedInAt !== null || !checkIn);
         if (!matches) throw alreadySaved();
-        return was;
+        // The desk may have added the ID card before pressing again.
+        if (!details) return was;
+        await saveGuest(tx, me, customer, details, true);
+        return getStay(tx, me, body.id);
       }
       const today = await hotelDay(tx);
       if (arrival < today) throw new AppError(422, "bad_dates", "The arrival can't be in the past");
@@ -186,13 +189,18 @@ export function stayRoutes(app: FastifyInstance, sql: Db): void {
   app.patch("/api/stays/:id", use, async (req) => {
     const { me } = req;
     const { id } = idParam.parse(req.params);
-    const body = z.object({ arrival: day, departure: day, roomId: z.uuid(), price: money, ...people }).partial()
-      .refine((b) => Object.keys(b).length > 0, "Nothing to change").parse(req.body);
+    const fields = z.object({ arrival: day, departure: day, roomId: z.uuid(), price: money, ...people }).partial();
+    // `seen` is what the screen showed when the change was made.
+    const { was: seen = {}, ...body } = fields.extend({ was: fields.optional() }).refine((b) => Object.keys(b).some((k) => k !== "was"), "Nothing to change").parse(req.body);
     return sql.begin(async (tx) => {
       const { status } = await lockStay(tx, me, id);
       if (status !== "booked" && status !== "in_house") throw closed();
       const was = await getStay(tx, me, id);
       const last = was.rooms.at(-1)!;
+      const current = { ...was, price: last.price };
+      if (Object.entries(seen).some(([key, value]) => current[key as keyof typeof seen] !== value)) {
+        throw new AppError(409, "stay_changed", "Someone else changed this stay in the meantime. Close this and open it again.");
+      }
       const { arrival = was.arrival, departure = was.departure, roomId = last.roomId } = body;
       const rooms = await lockRooms(tx, me, [last.roomId, roomId]);
       const [old, room] = [rooms.get(last.roomId)!, rooms.get(roomId)!];
@@ -218,6 +226,11 @@ export function stayRoutes(app: FastifyInstance, sql: Db): void {
       await place(tx, async (sp) => {
         const next = { roomId, fromDay: from, toDay: departure, price, taxRate: usual.taxRate };
         if (status === "in_house" && from > last.from) {
+          const [promised] = await sp<{ number: number }[]>`select s.number from stay_rooms l join stays s on s.id = l.stay_id
+            where l.room_id = ${last.roomId} and l.stay_id <> ${id} and l.status = 'booked' and l.from_day < ${from}::date and l.to_day > ${last.from}::date limit 1`;
+          if (promised) {
+            throw new AppError(409, "room_promised", `${old.number}: another booking for the room they are in has already started. Move or change that booking first.`);
+          }
           await sp`update stay_rooms set to_day = ${from}, latest = false where id = ${last.id}`;
           await sp`insert into stay_rooms ${sp({ ...next, stayId: id, status })}`;
         } else await sp`update stay_rooms set ${sp(next)} where id = ${last.id}`;
@@ -242,7 +255,7 @@ export function stayRoutes(app: FastifyInstance, sql: Db): void {
 
   app.put("/api/stays/:id/guest", use, async (req) => {
     const { id } = idParam.parse(req.params);
-    const details = guestFields.parse(req.body);
+    const details = guestFields.partial().parse(req.body);
     return sql.begin(async (tx) => {
       await lockStay(tx, req.me, id);
       await saveGuest(tx, req.me, (await getStay(tx, req.me, id)).customer, details);
@@ -253,11 +266,15 @@ export function stayRoutes(app: FastifyInstance, sql: Db): void {
   app.post("/api/stays/:id/check-in", use, async (req) => {
     const { me } = req;
     const { id } = idParam.parse(req.params);
-    const { details } = z.object({ details: guestFields.optional() }).parse(req.body);
+    const { details } = z.object({ details: guestFields.partial().optional() }).parse(req.body);
     return sql.begin(async (tx) => {
       const { status } = await lockStay(tx, me, id);
       const stay = await getStay(tx, me, id);
-      if (status === "in_house") return stay; // pressed twice, or the first answer got lost
+      if (status === "in_house") { // pressed twice, or the first answer got lost
+        if (!details) return stay;
+        await saveGuest(tx, me, stay.customer, details, true);
+        return getStay(tx, me, id);
+      }
       if (status !== "booked") throw closed();
       if (stay.arrival > stay.day) throw new AppError(409, "too_early", "This booking starts on a later day. Change the arrival to today first.");
       if (stay.departure < stay.day) throw new AppError(409, "too_late", "The nights of this booking have passed. Change its dates first.");
@@ -332,8 +349,9 @@ export function stayRoutes(app: FastifyInstance, sql: Db): void {
   app.post("/api/stays/:id/check-out", use, async (req, reply) => {
     const { me } = req;
     const { id } = idParam.parse(req.params);
-    const { late, ...bill } = z.object({
+    const { late, balance, ...bill } = z.object({
       id: billInput.id, expectedTotal: billInput.expectedTotal, payments: billInput.payments, late: z.enum(["stayed", "left_on_time"]).optional(),
+      balance: z.int().optional(), // of the guest's account, as the screen showed it
     }).parse(req.body);
     const sale = await sql.begin(async (tx) => {
       const { status, saleId } = await lockStay(tx, me, id);
@@ -342,6 +360,9 @@ export function stayRoutes(app: FastifyInstance, sql: Db): void {
       const stay = await getStay(tx, me, id);
       const overdue = status === "in_house" && stay.day > stay.departure;
       if (overdue && !late) throw new AppError(409, "late", "This guest was due to leave on an earlier day. Confirm the extra nights first.");
+      if (status === "in_house" && balance !== undefined && balance !== stay.customer.balance) {
+        throw new AppError(409, "balance_changed", "Money was added to or taken from this guest's account in the meantime. Close this and check the bill again.");
+      }
       const onTime = overdue && late === "left_on_time";
       if (onTime && !can(me, "stays.manage")) throw new AppError(403, "forbidden", "Only a manager can leave out the extra nights");
       const until = status === "in_house" && !onTime ? stay.day : stay.departure;

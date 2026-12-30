@@ -90,6 +90,9 @@ export const urdu: Record<string, string> = {
   "Each night up to tonight, at the agreed prices and before tax. This counts the nights guests were here; the report above counts bills on the day they were paid.": "آج رات تک کی ہر رات، طے شدہ قیمت پر، ٹیکس سے پہلے۔ یہاں وہ راتیں گنی جاتی ہیں جب مہمان موجود تھے؛ اوپر کی رپورٹ میں بل ادائیگی کے دن گنے جاتے ہیں۔",
 
   "Choose up to a year": "زیادہ سے زیادہ ایک سال چنیں", "Stay not found": "یہ قیام نہیں ملا", "Room not found": "یہ کمرہ نہیں ملا", "Room type not found": "کمرے کی یہ قسم نہیں ملی", "Guest not found": "یہ مہمان نہیں ملا",
+  "Someone else changed this stay in the meantime. Close this and open it again.": "اس دوران کسی اور نے یہ قیام بدل دیا۔ اسے بند کر کے دوبارہ کھولیں۔",
+  "Money was added to or taken from this guest's account in the meantime. Close this and check the bill again.": "اس دوران مہمان کے کھاتے میں رقم آئی یا نکلی ہے۔ اسے بند کر کے بل دوبارہ دیکھیں۔",
+  "another booking for the room they are in has already started. Move or change that booking first.": "جس کمرے میں وہ ہیں اس کی اگلی بکنگ شروع ہو چکی ہے۔ پہلے اس بکنگ کو بدلیں۔",
   "This stay is already closed": "یہ قیام ختم ہو چکا ہے", "This room is already booked on some of those nights. Choose another room or other dates.": "یہ کمرہ ان میں سے کچھ راتوں کے لیے پہلے سے بک ہے۔ دوسرا کمرہ یا دوسری تاریخیں چنیں۔",
   "This room is not clean yet. Mark it clean first, or choose another room.": "یہ کمرہ ابھی صاف نہیں۔ پہلے اسے صاف لکھیں یا دوسرا کمرہ چنیں۔", "This room is out of order. Choose another room.": "یہ کمرہ قابلِ استعمال نہیں۔ دوسرا کمرہ چنیں۔",
   "Another guest is still in this room. Check them out first, or choose another room.": "اس کمرے میں ابھی دوسرا مہمان ہے۔ پہلے اسے چیک آؤٹ کریں یا دوسرا کمرہ چنیں۔", "This room is not in use. Choose another room.": "یہ کمرہ استعمال میں نہیں۔ دوسرا کمرہ چنیں۔",

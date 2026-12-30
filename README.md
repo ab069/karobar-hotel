@@ -36,14 +36,14 @@ Open <http://localhost:3000> and sign in with the staff code and PIN you just ch
 
 **Tablets and other computers** on the hotel's network need the two settings explained in `.env`. Keep guests on a separate Wi-Fi.
 
-**Backups** are made every hour the computer is on, one file for each day, into the `backups` folder. They are kept for 30 days. They hold your guests' ID card numbers, so keep them private. Set `BACKUP_DIR` in `.env` to a folder that Google Drive or OneDrive syncs, so a fire or a theft doesn't take them too. To bring one back into a new, empty installation:
+**Backups** are made every hour the computer is on, one file for each day, into the `backups` folder. They are kept for 30 days. They hold your guests' ID card numbers, so keep them private. Set `BACKUP_DIR` in `.env` to a folder that Google Drive or OneDrive syncs, so a fire or a theft doesn't take them too. The number at the end of a file's name belongs to one installation. To bring a backup into a new, empty installation, use the name of your file here:
 
 ```sh
-docker compose stop app
+docker compose stop app backup
 docker compose exec -T db dropdb -U karobar karobar
 docker compose exec -T db createdb -U karobar karobar
-docker compose exec -T db pg_restore -U karobar -d karobar < backups/karobar-2026-12-31.dump
-docker compose start app
+docker compose exec -T db pg_restore -U karobar -d karobar --single-transaction < backups/karobar-2026-12-31-123456.dump
+docker compose start app backup
 ```
 
 ## How nights are charged

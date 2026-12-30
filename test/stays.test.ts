@@ -144,11 +144,22 @@ describe("check-in", () => {
     expect(again.details).toEqual({ idCard: "P1234567", nationality: "Turkish", vehicle: "LEB-77" });
   });
 
+  it("keeps details added before pressing again when the first answer got lost", async () => {
+    const booked = await h.book();
+    const walkIn = await h.booking({ checkIn: true });
+    const details = { idCard: "42101-1111111-1", nationality: "", vehicle: "" };
+    await h.must(h.desk("POST", `/api/stays/${booked.id}/check-in`, {}), 200);
+    expect((await h.desk("POST", `/api/stays/${booked.id}/check-in`, { details })).body.details.idCard).toBe(details.idCard);
+    await h.must(h.desk("POST", "/api/stays", walkIn));
+    expect((await h.desk("POST", "/api/stays", { ...walkIn, details })).body.details.idCard).toBe(details.idCard);
+  });
+
   it("never writes a guest's ID number in the activity log", async () => {
     const stay = await h.staying(0, 1, { details: { idCard: "35202-7654321-9", nationality: "Pakistani", vehicle: "" } });
     const saved = await h.desk("PUT", `/api/stays/${stay.id}/guest`, { idCard: "35202-0000000-1", nationality: "Pakistani", vehicle: "" });
     expect(saved.body.details.idCard).toBe("35202-0000000-1");
-    expect(await h.log("guest.update", stay.customer.id)).toEqual([{ name: "Hina Tariq" }]);
+    expect((await h.desk("PUT", `/api/stays/${stay.id}/guest`, { vehicle: "LEB-1" })).body.details).toEqual({ idCard: "35202-0000000-1", nationality: "Pakistani", vehicle: "LEB-1" });
+    expect(await h.log("guest.update", stay.customer.id)).toEqual([{ name: "Hina Tariq" }, { name: "Hina Tariq" }]);
     expect(await h.shop.sql`select 1 from audit_log where detail::text like '%35202-%'`).toHaveLength(0);
   });
 });
@@ -163,6 +174,27 @@ describe("during a stay", () => {
     expect((await h.desk("PATCH", `/api/stays/${stay.id}`, { departure: await h.day(-1) })).status).toBe(422);
     expect((await h.desk("PATCH", `/api/stays/${stay.id}`, { arrival: await h.day() })).status).toBe(422);
     expect(await h.log("stay.change", stay.id)).toHaveLength(2);
+  });
+
+  it("doesn't undo a colleague's change from a screen that was open all along", async () => {
+    const stay = await h.staying(1, 2);
+    const was = { arrival: stay.arrival, departure: stay.departure, roomId: stay.roomId, price: 850_000, adults: stay.adults, children: stay.children, note: stay.note };
+    await h.must(h.manager("PATCH", `/api/stays/${stay.id}`, { departure: await h.day(4), was }), 200);
+    expect((await h.desk("PATCH", `/api/stays/${stay.id}`, { note: "Late tea", was })).body.code).toBe("stay_changed");
+    expect(await h.read(stay.id)).toMatchObject({ departure: await h.day(4), note: stay.note });
+    const now = { ...was, departure: await h.day(4) };
+    expect((await h.desk("PATCH", `/api/stays/${stay.id}`, { note: "Late tea", was: now })).body.note).toBe("Late tea");
+    expect((await h.desk("PATCH", `/api/stays/${stay.id}`, { was: now })).status).toBe(400);
+  });
+
+  it("names the room that is promised to someone else when a late guest is moved", async () => {
+    const stay = await h.staying(3, 0);
+    await h.shop.sql`update stay_rooms set to_day = to_day - 1 where stay_id = ${stay.id}`;
+    const next = await h.book({ roomId: stay.roomId }, 0, 2);
+    await h.shop.sql`update stay_rooms set from_day = from_day - 1 where stay_id = ${next.id}`;
+    const { status, body } = await h.desk("PATCH", `/api/stays/${stay.id}`, { roomId: await h.room(), departure: await h.day(2) });
+    expect([status, body.code]).toEqual([409, "room_promised"]);
+    expect(body.message).toContain(stay.room);
   });
 
   it("lets only one stay have the night when one extends as another is booked", async () => {
@@ -266,6 +298,14 @@ describe("check-out", () => {
     const winner = tries.find((t) => t.status === 201)!.body.id;
     if (winner === bill.id) expect((await press()).body.id).toBe(winner);
     expect((await press(h.desk, h.cash(850_000))).body.code).toBe("stay_closed");
+  });
+
+  it("asks the desk to look again when the guest's account moved", async () => {
+    const stay = await h.staying(1, 0);
+    await h.must(h.desk("POST", `/api/customers/${stay.customer.id}/payments`, { id: randomUUID(), method: "cash", amount: 500_000 }));
+    const bill = h.cash(850_000);
+    expect((await h.checkOut(stay.id, 850_000, { balance: 0 })).body.code).toBe("balance_changed");
+    for (let i = 0; i < 2; i++) expect((await h.desk("POST", `/api/stays/${stay.id}/check-out`, { ...bill, balance: -500_000 })).status).toBe(201);
   });
 
   it("can't settle a second stay with a payment already used", async () => {

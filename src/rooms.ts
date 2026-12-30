@@ -36,13 +36,13 @@ export function roomRoutes(app: FastifyInstance, sql: Db): void {
   /** Changes a room type. Bookings already made keep the price they were promised. */
   app.patch("/api/room-types/:id", { config: { permission: "rooms.setup" } }, async (req) => {
     const { id } = idParam.parse(req.params);
-    const body = type.parse(req.body);
+    const body = type.partial().refine((b) => Object.keys(b).length > 0, "Nothing to change").parse(req.body);
     return sql.begin(async (tx) => {
       const [before] = await tx<RoomType[]>`select ${typeColumns} from room_types where id = ${id} and branch_id = ${req.me.branchId} for update`;
       if (!before) throw notFound("Room type");
       await tx`update room_types set ${tx(body)} where id = ${id}`;
-      await audit(tx, req.me.id, "roomType.update", id, { from: before, to: body });
-      return { ...body, id };
+      await audit(tx, req.me.id, "roomType.update", id, { from: before, to: { ...before, ...body } });
+      return { ...before, ...body };
     });
   });
 
@@ -79,17 +79,19 @@ export function roomRoutes(app: FastifyInstance, sql: Db): void {
 
   app.patch("/api/rooms/:id", { config: { permission: "rooms.setup" } }, async (req) => {
     const { id } = idParam.parse(req.params);
-    const body = room.extend({ active: z.boolean() }).parse(req.body);
+    const body = room.extend({ active: z.boolean() }).partial().refine((b) => Object.keys(b).length > 0, "Nothing to change").parse(req.body);
     await sql.begin(async (tx) => {
-      await ownType(tx, req.me, body.typeId);
-      const [before] = await tx`select id from rooms where id = ${id} and branch_id = ${req.me.branchId} for update`;
+      if (body.typeId) await ownType(tx, req.me, body.typeId);
+      const [before] = await tx<{ number: string; floor: string; active: boolean }[]>`select number, floor, active from rooms where id = ${id} and branch_id = ${req.me.branchId} for update`;
       if (!before) throw notFound("Room");
-      if (!body.active) {
+      if (body.active === false) {
         const [busy] = await tx`select 1 from stay_rooms where room_id = ${id} and latest and status in ('booked', 'in_house')`;
         if (busy) throw new AppError(409, "room_in_use", "This room has a guest or a booking. Move them to another room first.");
       }
-      await tx`update rooms set ${tx(body)} where id = ${id}`;
-      await audit(tx, req.me.id, "room.update", id, { room: body.number, floor: body.floor, active: body.active });
+      const closing = body.active === undefined || body.active === before.active ? {} : { closedOn: body.active ? null : await hotelDay(tx) };
+      await tx`update rooms set ${tx({ ...body, ...closing })} where id = ${id}`;
+      const now = { ...before, ...body };
+      await audit(tx, req.me.id, "room.update", id, { room: now.number, floor: now.floor, active: now.active });
     });
     return (await list(req.me, sql`r.id = ${id}`))[0];
   });
@@ -128,7 +130,7 @@ export function roomRoutes(app: FastifyInstance, sql: Db): void {
   app.get("/api/occupancy", { config: { permission: "reports.read" } }, async (req): Promise<Night[]> => {
     const { from, to } = dayRange.refine((q) => nightsBetween(q.from, q.to) <= 366, "Choose up to a year").parse(req.query);
     const { pricesIncludeTax } = await getSettings(sql);
-    const days = await sql<{ day: string; rooms: number; sold: { price: number; taxRate: number; nights: number }[] }[]>`
+    const days = await sql<{ day: string; rooms: number; taken: number; sold: { price: number; taxRate: number; nights: number }[] }[]>`
       with zone as (select timezone, (now() at time zone timezone)::date as today from settings),
       days as (select d::date as day from zone, generate_series(${from}::date, least(${to}::date, today), interval '1 day') d),
       nights as (select d.day, l.room_id, l.price, l.tax_rate from zone, days d join stay_rooms l on l.from_day <= d.day join rooms r on r.id = l.room_id
@@ -136,13 +138,15 @@ export function roomRoutes(app: FastifyInstance, sql: Db): void {
           and d.day < case when l.latest and l.status = 'in_house' then greatest(l.to_day, today) else l.to_day end)
       select d.day::text,
         (select count(*) from rooms r where r.branch_id = ${req.me.branchId}
-          and (r.id in (select room_id from nights n where n.day = d.day) or (r.active and (r.created_at at time zone timezone)::date <= d.day)))::int as rooms,
+          and (r.id in (select room_id from nights n where n.day = d.day) or ((r.closed_on is null or r.closed_on > d.day) and (r.created_at at time zone timezone)::date <= d.day)))::int as rooms,
+        -- A room let twice in one day, once for a few hours, is still one room.
+        (select count(distinct room_id) from nights n where n.day = d.day)::int as taken,
         coalesce((select json_agg(json_build_object('price', price, 'taxRate', tax_rate, 'nights', nights)) from
           (select price, tax_rate, count(*) as nights from nights n where n.day = d.day group by price, tax_rate) g), '[]') as sold
       from zone, days d order by d.day`;
-    return days.map(({ day, rooms, sold }) => {
+    return days.map(({ day, rooms, taken, sold }) => {
       const { total, tax } = priceCart(sold.map((s) => ({ price: s.price, qty: s.nights * QTY, taxRate: s.taxRate })), 0, pricesIncludeTax);
-      return { day, rooms, taken: sold.reduce((n, s) => n + s.nights, 0), revenue: total - tax };
+      return { day, rooms, taken, revenue: total - tax };
     });
   });
 }

@@ -1,6 +1,6 @@
 import { can, formatDecimal, priceCart, type Item, type Me, type Sale } from "karobar-core/shared";
 import {
-  api, ApiError, Checkout, CustomerDialog, Dialog, Field, Form, Loaded, Money, newId, readNumber, Select, useLang, useLoad, useMoney, useSettings, useToast, useWhen,
+  api, ApiError, Checkout, CustomerDialog, Dialog, edited, Field, Form, Loaded, Money, newId, readNumber, Select, useLang, useLoad, useMoney, useSettings, useToast, useWhen,
 } from "karobar-core/ui";
 import { useRef, useState } from "react";
 import { billLines, type Extra, nightsBetween, nightsStayed, type Stay } from "../shared.ts";
@@ -30,13 +30,7 @@ export function StayDialog({ id, me, step, onClose }: { id: string; me: Me; step
       {stay && doing === "change" && <ChangeDialog me={me} stay={stay} onClose={back} />}
       {stay && doing === "account" && <CustomerDialog id={stay.customer.id} me={me} onClose={back} />}
       {stay && doing === "extra" && <AddExtra stay={stay} onClose={back} />}
-      {stay && doing === "guest" && (
-        <Dialog title={t("Guest's details")} onClose={back}>
-          <Form submit={t("Save")} onSubmit={async (data) => { await api("PUT", `/stays/${id}/guest`, readGuest(data)); back(); }}>
-            <GuestFields details={stay.details} />
-          </Form>
-        </Dialog>
-      )}
+      {stay && doing === "guest" && <GuestDialog stay={stay} onClose={back} />}
       {stay && (doing === "cancelled" || doing === "no_show") && (
         <ReasonDialog title={t(doing === "no_show" ? "Mark as a no-show" : "Cancel the booking")} submit={t(doing === "no_show" ? "Mark as a no-show" : "Cancel the booking")} onClose={back}
           onSave={async (reason) => {
@@ -140,6 +134,7 @@ function CheckIn({ stay, onReload, onChange, onClose }: { stay: Stay; onReload: 
   const { t } = useLang();
   const toast = useToast();
   const [error, setError] = useState<Error>();
+  const [was] = useState(stay.details);
   const early = stay.arrival > stay.day;
   const ready = stay.roomState === "clean" && !early;
   return (
@@ -161,13 +156,25 @@ function CheckIn({ stay, onReload, onChange, onClose }: { stay: Stay; onReload: 
       </div>}
       {ready && (
         <Form submit={t("Check in")} onSubmit={async (data) => {
-          await api("POST", `/stays/${stay.id}/check-in`, { details: readGuest(data) });
+          await api("POST", `/stays/${stay.id}/check-in`, { details: edited(was, readGuest(data)) });
           toast(t("Checked in to room {room}", { room: stay.room }));
           onClose();
         }}>
-          <GuestFields details={stay.details} />
+          <GuestFields details={was} />
         </Form>
       )}
+    </Dialog>
+  );
+}
+
+function GuestDialog({ stay, onClose }: { stay: Stay; onClose: () => void }) {
+  const { t } = useLang();
+  const [was] = useState(stay.details);
+  return (
+    <Dialog title={t("Guest's details")} onClose={onClose}>
+      <Form submit={t("Save")} onSubmit={async (data) => { await api("PUT", `/stays/${stay.id}/guest`, edited(was, readGuest(data))); onClose(); }}>
+        <GuestFields details={was} />
+      </Form>
     </Dialog>
   );
 }
@@ -180,7 +187,7 @@ function CheckOut({ me, stay, onReload, onClose }: { me: Me; stay: Stay; onReloa
   const [paying, setPaying] = useState(false);
   const until = late === "left_on_time" ? stay.departure : stay.day;
   if (paying) {
-    return <Checkout total={totals(stay, until, pricesIncludeTax).total} customer={stay.customer} send={(paid) => api<Sale>("POST", `/stays/${stay.id}/check-out`, { ...paid, late })}
+    return <Checkout total={totals(stay, until, pricesIncludeTax).total} customer={stay.customer} send={(paid) => api<Sale>("POST", `/stays/${stay.id}/check-out`, { ...paid, late, balance: stay.customer.balance })}
       onClose={(sale) => { if (sale) onClose(); else { setPaying(false); void onReload(); } }} />;
   }
   const count = (day: string) => nightsText(t, nightsStayed(stay.rooms, day).reduce((n, r) => n + nightsBetween(r.from, r.to), 0));

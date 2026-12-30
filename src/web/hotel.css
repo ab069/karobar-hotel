@@ -13,10 +13,6 @@
 .jobs small .tag { font-size: .85rem; white-space: nowrap; }
 .jobs button:not(.link) { flex: none; }
 
-.pair { align-items: start; }
-/* Without these a long hint or list makes a dialog wider than a phone. */
-dialog[open], dialog form, dialog .field { grid-template-columns: minmax(0, 1fr); }
-
 .stay { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
 dialog:has(> .stay) { width: min(56rem, calc(100vw - 2rem)); }
 dialog .ledger { border: 1px solid var(--rule); }

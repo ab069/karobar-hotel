@@ -1,5 +1,5 @@
 import { can, formatDecimal } from "karobar-core/shared";
-import { api, ApiError, Dialog, Field, Form, Loaded, Money, newId, readMoney, readNumber, Select, useLang, useLoad, useToast } from "karobar-core/ui";
+import { api, ApiError, Dialog, edited, Field, Form, Loaded, Money, newId, readMoney, readNumber, Select, useLang, useLoad, useToast } from "karobar-core/ui";
 import { useRef, useState } from "react";
 import type { Room, RoomState, RoomType } from "../shared.ts";
 import { ReasonDialog, REFRESH, RoomTag, type Screen } from "./parts.tsx";
@@ -93,8 +93,10 @@ function TypeForm({ type, onClose }: { type: RoomType | undefined; onClose: () =
     <Dialog title={t(type ? "Edit room type" : "Add room type")} onClose={onClose}>
       <Form submit={t("Save")} onSubmit={async (data) => {
         const body = { name: data.get("name"), price: readMoney(data, "price"), taxRate: readNumber(data, "taxRate"), sleeps: Number(data.get("sleeps")) };
-        if (type) await api("PATCH", `/room-types/${type.id}`, body);
-        else await create("/room-types", id, body);
+        if (type) {
+          const changes = edited(type, body);
+          if (Object.keys(changes).length > 0) await api("PATCH", `/room-types/${type.id}`, changes);
+        } else await create("/room-types", id, body);
         onClose();
       }}>
         <Field label={t("Name")} name="name" defaultValue={type?.name} required maxLength={60} autoFocus placeholder={t("Standard, Deluxe, Family")} />
@@ -117,8 +119,10 @@ function RoomForm({ room, types, onClose }: { room: Room | undefined; types: Roo
       {types.length === 0 ? <p>{t("A room type sets the price for one night. Add one before your first room.")}</p> : (
         <Form submit={t("Save")} onSubmit={async (data) => {
           const body = { number: data.get("number"), floor: data.get("floor"), typeId: data.get("typeId") };
-          if (room) await api("PATCH", `/rooms/${room.id}`, { ...body, active: data.has("active") });
-          else await create("/rooms", id, body);
+          if (room) {
+            const changes = edited(room, { ...body, active: data.has("active") });
+            if (Object.keys(changes).length > 0) await api("PATCH", `/rooms/${room.id}`, changes);
+          } else await create("/rooms", id, body);
           onClose();
         }}>
           <Field label={t("Room number")} name="number" defaultValue={room?.number} required maxLength={12} autoFocus dir="ltr" />
