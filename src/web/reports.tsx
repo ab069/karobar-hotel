@@ -22,7 +22,7 @@ function Occupancy() {
       <div className="title"><h2>{t("How full the hotel was")}</h2><DayRange range={range} onChange={setRange} /></div>
       <p className="hint">{t("Each night up to tonight, at the agreed prices and before tax. This counts the nights guests were here; the report above counts bills on the day they were paid.")}</p>
       <Loaded from={report}>{(nights) => nights.length === 0 ? <p className="quiet">{t("These days have not come yet.")}</p> : (
-        <div className="scroll"><table className="ledger rows">
+        <div className="scroll" role="region" aria-label={t("Reports")} tabIndex={0}><table className="ledger rows">
           <thead><tr><th>{t("Night of")}</th><th className="end">{t("Rooms taken")}</th><th className="end">{t("Occupancy")}</th><th className="end">{t("Average room price")}</th><th className="end">{t("Room revenue")}</th></tr></thead>
           <tbody>{nights.toReversed().map((n) => <tr key={n.day}><td><Day day={n.day} withYear /></td>{cells(n)}</tr>)}</tbody>
           <tfoot><tr><td>{t("Total")}</td>{cells({
