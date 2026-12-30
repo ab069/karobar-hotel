@@ -1,0 +1,73 @@
+.date { font-size: 1.15rem; font-weight: 400; font-stretch: 100%; color: var(--ink-soft); }
+.tag.done { background: #e9edf4; color: #46506d; }
+
+/* The day's lists: the room number sits in the margin, left of the red line. */
+.jobs { margin: 0; padding: 0; list-style: none; }
+.jobs li { display: flex; align-items: center; gap: .75rem; min-height: 4rem; padding: .4rem .75rem .4rem 0; border-bottom: 1px solid var(--rule); }
+[dir="rtl"] .jobs li { padding: .4rem 0 .4rem .75rem; }
+.jobs li:last-child { border-bottom: 0; }
+.jobs strong { align-self: stretch; display: grid; place-content: center; flex: none; width: 4.25rem; margin-block: -.4rem; border-inline-end: 2px solid var(--margin); font-size: 1.15rem; }
+.jobs .what { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.jobs .link { min-height: 1.75rem; }
+.jobs small { display: block; font-weight: 400; font-size: .9rem; color: var(--ink-soft); }
+.jobs small .tag { font-size: .85rem; white-space: nowrap; }
+.jobs button:not(.link) { flex: none; }
+
+.pair { align-items: start; }
+/* Without these a long hint or list makes a dialog wider than a phone. */
+dialog[open], dialog form, dialog .field { grid-template-columns: minmax(0, 1fr); }
+
+.stay { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
+dialog:has(> .stay) { width: min(56rem, calc(100vw - 2rem)); }
+dialog .ledger { border: 1px solid var(--rule); }
+.stay h3 { font-size: 1.05rem; }
+.bill-lines dd { display: flex; align-items: center; gap: .75rem; }
+.late { display: grid; }
+.late label { align-items: start; padding-block: .5rem; }
+.late input { flex: none; margin-top: .15rem; }
+
+.floor { display: grid; gap: .6rem; }
+.rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19.5rem), 1fr)); gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.rooms li { display: grid; grid-template-rows: auto 1fr auto; gap: .5rem; padding: .75rem .9rem; border-inline-start: 4px solid var(--rule); }
+.rooms .dirty { border-color: #c98a12; }
+.rooms .out_of_order { border-color: var(--margin); }
+.rooms .unused { background: none; border: 1px dashed #7b88a8; }
+.rooms .head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.rooms .head strong { font-size: 1.5rem; font-stretch: 85%; }
+.steps { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.steps .link { margin-inline-start: auto; }
+
+/* The calendar is one wide page of the register. It scrolls inside its own box, and the room numbers stay in sight. */
+.go .field { display: flex; align-items: center; gap: .5rem; }
+.go label { white-space: nowrap; }
+.calendar { table-layout: fixed; min-width: 58rem; }
+.calendar :is(th, td) { padding: 2px; border-inline-end: 1px solid var(--rule); }
+.calendar thead th { padding-block: .35rem; text-align: center; line-height: 1.2; }
+.calendar thead th .num { display: grid; line-height: 1.2; color: var(--ink); font-size: 1.05rem; }
+.calendar small { display: block; font-size: .78rem; font-weight: 400; color: var(--ink-soft); }
+.calendar th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; width: 8rem; padding-inline: .75rem; background: var(--paper); text-align: start; line-height: 1.25; color: var(--ink); }
+.calendar td:first-of-type { border-inline-end: 1px solid var(--rule); }
+.calendar [aria-current] { background: var(--ink); }
+.calendar [aria-current] :is(.num, small) { color: #fff; }
+.calendar td button { display: block; width: 100%; padding: 0 .4rem; }
+.calendar td button + button { margin-top: 2px; }
+.calendar :focus-visible { outline-offset: -2px; }
+.calendar .free { border-color: transparent; background: none; color: transparent; }
+.calendar .free:is(:hover, :focus-visible) { background: #eef3fb; color: var(--ink); }
+.calendar .bar { overflow: hidden; text-align: start; white-space: nowrap; font-size: .9rem; }
+/* A name is cut at its own end, whichever way it is written. */
+.calendar .bar bdi { display: block; overflow: hidden; text-overflow: ellipsis; }
+[dir="rtl"] .calendar .bar bdi { text-align: right; }
+.bar.booked { background: #fdf1d8; border-color: #c98a12; color: #4d3500; }
+.bar.in_house { background: var(--paid); border-color: var(--paid); color: #fff; }
+.bar.checked_out { background: #e9edf4; border-color: #b4bed3; color: #46506d; font-weight: 400; }
+.bar.late { border: 3px solid var(--margin); }
+.bar.before { border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start-style: dashed; }
+.bar.after { border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end-style: dashed; }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 0; padding: 0; list-style: none; }
+.legend li { display: flex; align-items: center; gap: .5rem; }
+.legend .bar { width: 1.75rem; height: 1rem; border: 1px solid; border-radius: 3px; }
+.legend .late { border: 3px solid var(--margin); }
+tfoot td { font-weight: 650; }
+
+@media (max-width: 48rem) { .stay { grid-template-columns: minmax(0, 1fr); } }
